@@ -150,6 +150,29 @@ Example output:
 - Top row: Gregorian dates (Dương lịch)
 - Bottom row: Lunar dates (Âm lịch) in cyan
 
+### Current Day Mode (for tmux/statusline)
+
+Use `-c` flag for quick status line output:
+
+```bash
+# Full info
+mooncal -c
+# Output: 🌑 29/Một Tân Mão ─ Xung:Dậu Sát:Tây
+
+# Individual components (can combine)
+mooncal -c -m        # Moon emoji only: 🌑
+mooncal -c -d        # Lunar day only: 29
+mooncal -c -k        # Can Chi only: Tân Mão
+mooncal -c -s        # Hoàng Đạo status: ✓ or ─
+mooncal -c -m -d     # Combined: 🌑 29
+```
+
+**tmux example:**
+```bash
+# In .tmux.conf
+set -g status-right "#(mooncal -c -m -d)"
+```
+
 ## Detail Panel Information
 
 The right panel shows detailed information for the selected date:
@@ -159,18 +182,113 @@ The right panel shows detailed information for the selected date:
 - **Ngày Can Chi**: Daily Can Chi (60-day cycle)
 - **Ngũ Hành**: Five Elements (Mộc/Hỏa/Thổ/Kim/Thủy) with Âm/Dương
 - **Hoàng Đạo / Hắc Đạo**: Auspicious or inauspicious day indicator
+- **Xung**: Clash animal (con giáp xung khắc)
+- **Hướng xuất hành**: Travel directions
+  - Hỷ Thần (喜神): God of Joy direction
+  - Phúc Thần (福神): God of Happiness direction
+  - Tài Thần (財神): God of Wealth direction
+  - Sát (煞): Evil direction to avoid
+- **Giờ Hoàng Đạo**: Auspicious hours
 - **Trăng**: Moon phase with emoji
+
+## Calculation Rules
+
+All calculations follow traditional Chinese/Vietnamese almanac formulas.
+
+### Xung (沖) - Clash Animal
+
+The clash animal is the zodiac sign directly opposite (6 positions apart):
+
+```
+Clash = (Branch Index + 6) mod 12
+```
+
+| Day Branch | Clash Animal |
+|------------|--------------|
+| Tý (0) | Ngọ (6) |
+| Sửu (1) | Mùi (7) |
+| Dần (2) | Thân (8) |
+| Mão (3) | Dậu (9) |
+| ... | ... |
+
+### Sát (煞) - Evil Direction
+
+Based on the day's earthly branch group:
+
+| Branch Group | Sát Direction |
+|--------------|---------------|
+| Tỵ, Dậu, Sửu (5, 9, 1) | Đông (East) |
+| Hợi, Mão, Mùi (11, 3, 7) | Tây (West) |
+| Thân, Tý, Thìn (8, 0, 4) | Nam (South) |
+| Dần, Ngọ, Tuất (2, 6, 10) | Bắc (North) |
+
+### Hỷ Thần (喜神) - God of Joy
+
+Formula: *"甲己在艮乙庚乾，丙辛坤位喜神安；丁壬本在离宫坐，戊癸原来在巽间"*
+
+| Day Stem | Direction |
+|----------|-----------|
+| Giáp (0), Kỷ (5) | Đông Bắc (Northeast) |
+| Ất (1), Canh (6) | Tây Bắc (Northwest) |
+| Bính (2), Tân (7) | Tây Nam (Southwest) |
+| Đinh (3), Nhâm (8) | Nam (South) |
+| Mậu (4), Quý (9) | Đông Nam (Southeast) |
+
+### Phúc Thần (福神) - God of Happiness
+
+Formula: *"甲己正北是福神，丙辛西北乾宫存。乙庚坤位戊癸艮，丁壬巽上妙追寻"*
+
+| Day Stem | Direction |
+|----------|-----------|
+| Giáp (0), Kỷ (5) | Bắc (North) |
+| Bính (2), Tân (7) | Tây Bắc (Northwest) |
+| Ất (1), Canh (6) | Tây Nam (Southwest) |
+| Mậu (4), Quý (9) | Đông Bắc (Northeast) |
+| Đinh (3), Nhâm (8) | Đông Nam (Southeast) |
+
+### Tài Thần (財神) - God of Wealth
+
+Formula: *"甲艮乙坤丙丁兑，戊己财神坐坎位；庚辛正东壬癸南"*
+
+| Day Stem | Direction |
+|----------|-----------|
+| Giáp (0) | Đông Bắc (Northeast) |
+| Ất (1) | Tây Nam (Southwest) |
+| Bính (2), Đinh (3) | Tây (West) |
+| Mậu (4), Kỷ (5) | Bắc (North) |
+| Canh (6), Tân (7) | Đông (East) |
+| Nhâm (8), Quý (9) | Nam (South) |
+
+### Hoàng Đạo / Hắc Đạo
+
+The 12-day cycle alternates between auspicious (Hoàng Đạo) and inauspicious (Hắc Đạo) days:
+
+**Hoàng Đạo (6 auspicious):** Thanh Long, Minh Đường, Kim Quỹ, Thiên Đức, Ngọc Đường, Tư Mệnh
+
+**Hắc Đạo (6 inauspicious):** Thiên Hình, Chu Tước, Bạch Hổ, Thiên Lao, Huyền Vũ, Câu Trần
+
+The starting position depends on the lunar month and day's earthly branch.
 
 ## Options
 
 ```
--p        Print mode (no TUI)
--y        Show full year (with -p)
--3        Show 3 months (with -p)
--e        Show moon phase emoji (with -p)
--l        Show lunar dates only (with -p)
--h        Show help
--v        Show version
+Print mode:
+  -p        Print mode (no TUI)
+  -y        Show full year (with -p)
+  -3        Show 3 months (with -p)
+  -e        Show moon phase emoji (with -p)
+  -l        Show lunar dates only (with -p)
+
+Current day mode (for tmux/statusline):
+  -c        Current day info
+  -d        Lunar day only (with -c)
+  -m        Moon emoji only (with -c)
+  -k        Can Chi only (with -c)
+  -s        Hoàng Đạo status only (with -c)
+
+General:
+  -h        Show help
+  -v        Show version
 ```
 
 ## Dependencies

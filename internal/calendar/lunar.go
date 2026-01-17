@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"sort"
 	"time"
 
 	"github.com/golang-module/carbon/v2"
@@ -225,6 +226,44 @@ type GioHoangDao struct {
 	TimeRange string // e.g., "23h-1h"
 }
 
+// ClashInfo represents the clash animal and evil direction for a day
+type ClashInfo struct {
+	ClashAnimal   string // The animal that clashes with today
+	ClashAnimalEN string // English name
+	EvilDirection string // The evil direction (煞)
+	EvilDirectionEN string
+}
+
+// DirectionInfo represents auspicious directions for the day (Hướng xuất hành)
+type DirectionInfo struct {
+	GodOfJoy       string // 喜神 Hỷ Thần direction
+	GodOfJoyEN     string
+	GodOfWealth    string // 財神 Tài Thần direction
+	GodOfWealthEN  string
+	GodOfHappiness string // 福神 Phúc Thần direction
+	GodOfHappinessEN string
+	EvilDir        string // 煞 Sát - direction to avoid
+	EvilDirEN      string
+}
+
+// Vietnamese direction names
+var vnDirections = map[string]string{
+	"N":  "Bắc",
+	"S":  "Nam",
+	"E":  "Đông",
+	"W":  "Tây",
+	"NE": "Đông Bắc",
+	"NW": "Tây Bắc",
+	"SE": "Đông Nam",
+	"SW": "Tây Nam",
+}
+
+// English animal names for the 12 branches
+var enAnimals = []string{
+	"Rat", "Ox", "Tiger", "Cat", "Dragon", "Snake",
+	"Horse", "Goat", "Monkey", "Rooster", "Dog", "Pig",
+}
+
 // Hour time ranges for each earthly branch
 var hourTimeRanges = []string{
 	"23h-1h",  // Tý
@@ -241,20 +280,26 @@ var hourTimeRanges = []string{
 	"21h-23h", // Hợi
 }
 
-// GetGioHoangDao returns the 6 auspicious hours for a given day
+// GetGioHoangDao returns the 6 auspicious hours for a given day, sorted by time (Tý first)
 func GetGioHoangDao(dayCanChi DayCanChi) []GioHoangDao {
 	// Hoàng Đạo hour positions based on day's earthly branch
 	// The pattern: positions 0, 1, 4, 5, 8, 9 relative to starting branch
 	hoangDaoOffsets := []int{0, 1, 4, 5, 8, 9}
 
 	// Starting hour branch for each day branch
-	// Day Tý starts with Tý hour as Thanh Long (Hoàng Đạo)
-	// Day Sửu starts with Sửu hour, etc.
 	startBranch := dayCanChi.BranchIndex
 
-	result := make([]GioHoangDao, 6)
+	// Collect hour branch indices
+	hourBranches := make([]int, 6)
 	for i, offset := range hoangDaoOffsets {
-		hourBranch := (startBranch + offset) % 12
+		hourBranches[i] = (startBranch + offset) % 12
+	}
+
+	// Sort by branch index (0=Tý, 1=Sửu, etc.) to get chronological order
+	sort.Ints(hourBranches)
+
+	result := make([]GioHoangDao, 6)
+	for i, hourBranch := range hourBranches {
 		result[i] = GioHoangDao{
 			Branch:    vnAnimals[hourBranch],
 			TimeRange: hourTimeRanges[hourBranch],
@@ -262,4 +307,141 @@ func GetGioHoangDao(dayCanChi DayCanChi) []GioHoangDao {
 	}
 
 	return result
+}
+
+// GetGioHacDao returns the 6 inauspicious hours for a given day, sorted by time (Tý first)
+func GetGioHacDao(dayCanChi DayCanChi) []GioHoangDao {
+	// Hắc Đạo hour positions: 2, 3, 6, 7, 10, 11 relative to starting branch
+	hacDaoOffsets := []int{2, 3, 6, 7, 10, 11}
+
+	startBranch := dayCanChi.BranchIndex
+
+	hourBranches := make([]int, 6)
+	for i, offset := range hacDaoOffsets {
+		hourBranches[i] = (startBranch + offset) % 12
+	}
+
+	sort.Ints(hourBranches)
+
+	result := make([]GioHoangDao, 6)
+	for i, hourBranch := range hourBranches {
+		result[i] = GioHoangDao{
+			Branch:    vnAnimals[hourBranch],
+			TimeRange: hourTimeRanges[hourBranch],
+		}
+	}
+
+	return result
+}
+
+// GetClashInfo returns the clash animal and evil direction for a day
+func GetClashInfo(dayCanChi DayCanChi) ClashInfo {
+	// Clash animal is the opposite branch (6 positions apart)
+	clashIndex := (dayCanChi.BranchIndex + 6) % 12
+
+	// Evil direction (煞) based on earthly branch groups
+	// 巳(5), 酉(9), 丑(1) → East
+	// 亥(11), 卯(3), 未(7) → West
+	// 申(8), 子(0), 辰(4) → South
+	// 寅(2), 午(6), 戌(10) → North
+	var evilDir, evilDirEN string
+	branch := dayCanChi.BranchIndex
+	switch {
+	case branch == 5 || branch == 9 || branch == 1: // Tỵ, Dậu, Sửu
+		evilDir, evilDirEN = "Đông", "East"
+	case branch == 11 || branch == 3 || branch == 7: // Hợi, Mão, Mùi
+		evilDir, evilDirEN = "Tây", "West"
+	case branch == 8 || branch == 0 || branch == 4: // Thân, Tý, Thìn
+		evilDir, evilDirEN = "Nam", "South"
+	case branch == 2 || branch == 6 || branch == 10: // Dần, Ngọ, Tuất
+		evilDir, evilDirEN = "Bắc", "North"
+	}
+
+	return ClashInfo{
+		ClashAnimal:     vnAnimals[clashIndex],
+		ClashAnimalEN:   enAnimals[clashIndex],
+		EvilDirection:   evilDir,
+		EvilDirectionEN: evilDirEN,
+	}
+}
+
+// GetDirectionInfo returns the auspicious directions for a day (Hướng xuất hành)
+func GetDirectionInfo(dayCanChi DayCanChi) DirectionInfo {
+	stem := dayCanChi.StemIndex
+	branch := dayCanChi.BranchIndex
+
+	// God of Joy (喜神) based on heavenly stem
+	// 甲(0),己(5) → Northeast; 乙(1),庚(6) → Northwest
+	// 丙(2),辛(7) → Southwest; 丁(3),壬(8) → South
+	// 戊(4),癸(9) → Southeast
+	var joyDir, joyDirEN string
+	switch stem % 5 {
+	case 0: // Giáp(0), Kỷ(5)
+		joyDir, joyDirEN = "Đông Bắc", "Northeast"
+	case 1: // Ất(1), Canh(6)
+		joyDir, joyDirEN = "Tây Bắc", "Northwest"
+	case 2: // Bính(2), Tân(7)
+		joyDir, joyDirEN = "Tây Nam", "Southwest"
+	case 3: // Đinh(3), Nhâm(8)
+		joyDir, joyDirEN = "Nam", "South"
+	case 4: // Mậu(4), Quý(9)
+		joyDir, joyDirEN = "Đông Nam", "Southeast"
+	}
+
+	// God of Wealth (財神) based on heavenly stem - Traditional formula:
+	// "甲艮乙坤丙丁兑，戊己财神坐坎位；庚辛正东壬癸南"
+	// 甲→艮(NE), 乙→坤(SW), 丙丁→兑(W), 戊己→坎(N), 庚辛→震(E), 壬癸→离(S)
+	wealthDirs := []struct{ vn, en string }{
+		{"Đông Bắc", "Northeast"}, // Giáp(0) → 艮
+		{"Tây Nam", "Southwest"},  // Ất(1) → 坤
+		{"Tây", "West"},           // Bính(2) → 兑
+		{"Tây", "West"},           // Đinh(3) → 兑
+		{"Bắc", "North"},          // Mậu(4) → 坎
+		{"Bắc", "North"},          // Kỷ(5) → 坎
+		{"Đông", "East"},          // Canh(6) → 震
+		{"Đông", "East"},          // Tân(7) → 震
+		{"Nam", "South"},          // Nhâm(8) → 离
+		{"Nam", "South"},          // Quý(9) → 离
+	}
+
+	// God of Happiness (福神) based on heavenly stem - Traditional formula:
+	// "甲己正北是福神，丙辛西北乾宫存。乙庚坤位戊癸艮，丁壬巽上妙追寻。"
+	// 甲己→坎(N), 丙辛→乾(NW), 乙庚→坤(SW), 戊癸→艮(NE), 丁壬→巽(SE)
+	happinessDirs := []struct{ vn, en string }{
+		{"Bắc", "North"},          // Giáp(0) → 坎
+		{"Tây Nam", "Southwest"},  // Ất(1) → 坤
+		{"Tây Bắc", "Northwest"},  // Bính(2) → 乾
+		{"Đông Nam", "Southeast"}, // Đinh(3) → 巽
+		{"Đông Bắc", "Northeast"}, // Mậu(4) → 艮
+		{"Bắc", "North"},          // Kỷ(5) → 坎
+		{"Tây Nam", "Southwest"},  // Canh(6) → 坤
+		{"Tây Bắc", "Northwest"},  // Tân(7) → 乾
+		{"Đông Nam", "Southeast"}, // Nhâm(8) → 巽
+		{"Đông Bắc", "Northeast"}, // Quý(9) → 艮
+	}
+
+	// Evil direction (煞) based on earthly branch groups
+	// 申子辰(8,0,4)→南, 寅午戌(2,6,10)→北, 亥卯未(11,3,7)→西, 巳酉丑(5,9,1)→東
+	var evilDir, evilDirEN string
+	switch {
+	case branch == 5 || branch == 9 || branch == 1: // Tỵ, Dậu, Sửu
+		evilDir, evilDirEN = "Đông", "East"
+	case branch == 11 || branch == 3 || branch == 7: // Hợi, Mão, Mùi
+		evilDir, evilDirEN = "Tây", "West"
+	case branch == 8 || branch == 0 || branch == 4: // Thân, Tý, Thìn
+		evilDir, evilDirEN = "Nam", "South"
+	case branch == 2 || branch == 6 || branch == 10: // Dần, Ngọ, Tuất
+		evilDir, evilDirEN = "Bắc", "North"
+	}
+
+	return DirectionInfo{
+		GodOfJoy:         joyDir,
+		GodOfJoyEN:       joyDirEN,
+		GodOfWealth:      wealthDirs[stem].vn,
+		GodOfWealthEN:    wealthDirs[stem].en,
+		GodOfHappiness:   happinessDirs[stem].vn,
+		GodOfHappinessEN: happinessDirs[stem].en,
+		EvilDir:          evilDir,
+		EvilDirEN:        evilDirEN,
+	}
 }

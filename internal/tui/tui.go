@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/bubbles/key"
+	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/minhnhut/mooncal/internal/calendar"
@@ -80,7 +81,7 @@ var (
 	detailBoxStyle = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(lipgloss.Color("62")).
-			Padding(1, 2)
+			Padding(0, 1)
 
 	calendarBoxStyle = lipgloss.NewStyle().
 				Border(lipgloss.RoundedBorder()).
@@ -187,31 +188,38 @@ const (
 
 // Height thresholds for responsive layout
 const (
-	minHeightFull   = 25 // Full layout with all details
-	minHeightMedium = 18 // Compact: no Giờ Hoàng Đạo, tighter spacing
+	minHeightExtra  = 32 // Extra space for "Không nên" section
+	minHeightFull   = 27 // Full layout with all details including Nên làm
+	minHeightHigh   = 23 // Hướng xuất hành + Giờ Hoàng Đạo, hide Nên làm
+	minHeightMedium = 19 // Hide Hướng xuất hành, compact Giờ tốt, Nên làm count
+	minHeightSmall  = 15 // Minimal
 )
 
 // HeightMode for vertical responsiveness
 type HeightMode int
 
 const (
-	HeightFull   HeightMode = iota // All details shown
-	HeightMedium                   // Reduced spacing, hide some details
+	HeightFull   HeightMode = iota // All details shown including Nên làm
+	HeightHigh                     // Hướng xuất hành + Giờ Hoàng Đạo, no Nên làm
+	HeightMedium                   // Compact Giờ tốt, Nên làm count only
 	HeightSmall                    // Minimal info only
 )
 
 // Model is the Bubbletea model
 type Model struct {
-	selectedDate  time.Time
-	today         time.Time
-	viewMode      ViewMode
-	keys          keyMap
-	width         int
-	height        int
-	showHelp      bool       // Toggle full help display
-	singleDayView bool       // Force single day view (user toggled)
-	layoutMode    LayoutMode // Current layout based on width
-	heightMode    HeightMode // Current height mode for vertical space
+	selectedDate      time.Time
+	today             time.Time
+	viewMode          ViewMode
+	keys              keyMap
+	width             int
+	height            int
+	showHelp          bool       // Toggle full help display
+	singleDayView     bool       // Force single day view (user toggled)
+	layoutMode        LayoutMode // Current layout based on width
+	heightMode        HeightMode // Current height mode for vertical space
+	viewport          viewport.Model // Scrollable viewport for detail view
+	viewportReady     bool           // Viewport initialized
+	lastViewportDate  time.Time      // Track when content was last set
 }
 
 // NewModel creates a new TUI model
@@ -234,6 +242,14 @@ func (m Model) Init() tea.Cmd {
 	return nil
 }
 
+// updateViewportContent sets the viewport content for the current date
+func (m *Model) updateViewportContent() {
+	if m.viewportReady {
+		fullDetail := (*m).renderFullDetail()
+		m.viewport.SetContent(fullDetail)
+	}
+}
+
 // updateLayoutMode determines the layout based on width and height
 func (m *Model) updateLayoutMode() {
 	// Width-based layout
@@ -250,6 +266,8 @@ func (m *Model) updateLayoutMode() {
 	// Height-based mode
 	if m.height >= minHeightFull {
 		m.heightMode = HeightFull
+	} else if m.height >= minHeightHigh {
+		m.heightMode = HeightHigh
 	} else if m.height >= minHeightMedium {
 		m.heightMode = HeightMedium
 	} else {
@@ -259,18 +277,60 @@ func (m *Model) updateLayoutMode() {
 
 // Update implements tea.Model
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	var cmds []tea.Cmd
+
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
 		m.updateLayoutMode()
 
+		// Initialize or resize viewport for single day view
+		// Account for: box border (2) + box padding (0) + header (1) + help (1) = 4
+		viewportHeight := m.height - 4
+		if viewportHeight < 5 {
+			viewportHeight = 5
+		}
+		viewportWidth := m.width - 8
+		if viewportWidth < 20 {
+			viewportWidth = 20
+		}
+
+		if !m.viewportReady {
+			m.viewport = viewport.New(viewportWidth, viewportHeight)
+			m.viewport.YPosition = 0
+			m.viewportReady = true
+		} else {
+			m.viewport.Width = viewportWidth
+			m.viewport.Height = viewportHeight
+		}
+
 	case tea.KeyMsg:
+		// In singleDayView, j/k scroll the viewport, Ctrl+D/U for page scroll
+		if m.singleDayView && m.viewportReady {
+			switch msg.String() {
+			case "j", "down":
+				m.viewport.LineDown(1)
+				return m, nil
+			case "k", "up":
+				m.viewport.LineUp(1)
+				return m, nil
+			case "ctrl+d":
+				m.viewport.HalfViewDown()
+				return m, nil
+			case "ctrl+u":
+				m.viewport.HalfViewUp()
+				return m, nil
+			}
+		}
+
 		switch {
 		case key.Matches(msg, m.keys.Quit):
 			// In single day view, q goes back to calendar; otherwise quit
 			if m.singleDayView {
 				m.singleDayView = false
+				m.viewport.GotoTop()
 				m.updateLayoutMode()
 			} else {
 				return m, tea.Quit
@@ -283,6 +343,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Enter single day view (if not already in it due to small width)
 			if m.layoutMode != LayoutSingleDay {
 				m.singleDayView = true
+				m.viewport.GotoTop()
+				m.updateViewportContent()
 				m.updateLayoutMode()
 			}
 
@@ -290,6 +352,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Exit single day view
 			if m.singleDayView {
 				m.singleDayView = false
+				m.viewport.GotoTop()
 				m.updateLayoutMode()
 			}
 
@@ -299,44 +362,75 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.showHelp = false
 			} else if m.singleDayView {
 				m.singleDayView = false
+				m.viewport.GotoTop()
 				m.updateLayoutMode()
 			}
 
 		case key.Matches(msg, m.keys.Left):
 			m.selectedDate = m.selectedDate.AddDate(0, 0, -1)
+			if m.singleDayView {
+				m.viewport.GotoTop()
+				m.updateViewportContent()
+			}
 
 		case key.Matches(msg, m.keys.Right):
 			m.selectedDate = m.selectedDate.AddDate(0, 0, 1)
+			if m.singleDayView {
+				m.viewport.GotoTop()
+				m.updateViewportContent()
+			}
 
 		case key.Matches(msg, m.keys.Up):
-			m.selectedDate = m.selectedDate.AddDate(0, 0, -7)
+			// In calendar view, go up a week
+			if !m.singleDayView {
+				m.selectedDate = m.selectedDate.AddDate(0, 0, -7)
+			}
 
 		case key.Matches(msg, m.keys.Down):
-			m.selectedDate = m.selectedDate.AddDate(0, 0, 7)
+			// In calendar view, go down a week
+			if !m.singleDayView {
+				m.selectedDate = m.selectedDate.AddDate(0, 0, 7)
+			}
 
 		case key.Matches(msg, m.keys.PrevMonth):
 			m.selectedDate = m.selectedDate.AddDate(0, -1, 0)
+			if m.singleDayView {
+				m.viewport.GotoTop()
+			}
 
 		case key.Matches(msg, m.keys.NextMonth):
 			m.selectedDate = m.selectedDate.AddDate(0, 1, 0)
+			if m.singleDayView {
+				m.viewport.GotoTop()
+			}
 
 		case key.Matches(msg, m.keys.Today):
 			m.selectedDate = m.today
+			if m.singleDayView {
+				m.viewport.GotoTop()
+			}
 
 		case key.Matches(msg, m.keys.ViewMode):
 			m.viewMode = (m.viewMode + 1) % ViewModeCount
 
 		case key.Matches(msg, m.keys.FirstDay):
 			m.selectedDate = time.Date(m.selectedDate.Year(), m.selectedDate.Month(), 1, 0, 0, 0, 0, time.Local)
+			if m.singleDayView {
+				m.viewport.GotoTop()
+			}
 
 		case key.Matches(msg, m.keys.LastDay):
 			// Go to first day of next month, then back one day
 			nextMonth := m.selectedDate.AddDate(0, 1, 0)
 			m.selectedDate = time.Date(nextMonth.Year(), nextMonth.Month(), 1, 0, 0, 0, 0, time.Local).AddDate(0, 0, -1)
+			if m.singleDayView {
+				m.viewport.GotoTop()
+			}
 		}
 	}
 
-	return m, nil
+	cmds = append(cmds, cmd)
+	return m, tea.Batch(cmds...)
 }
 
 // View implements tea.Model
@@ -359,56 +453,85 @@ func (m Model) View() string {
 		calendarView := m.renderCalendar()
 		content = calendarBoxStyle.Render(calendarView)
 	case LayoutSingleDay:
-		// Detail only (single day view)
-		detailView := m.renderDetail()
-		content = detailBoxStyle.Render(detailView)
+		// Detail only (single day view) - use viewport for scrolling
+		if m.singleDayView && m.viewportReady {
+			// Debug: show actual height info and scroll position
+			scrollPct := int(m.viewport.ScrollPercent() * 100)
+			scrollInfo := fmt.Sprintf(" [h:%d vp:%d ln:%d %d%%]", m.height, m.viewport.Height, m.viewport.TotalLineCount(), scrollPct)
+
+			header := titleStyle.Render("Chi tiết ngày") + helpStyle.Render(scrollInfo) + "\n"
+			viewportContent := header + m.viewport.View()
+			content = detailBoxStyle.Render(viewportContent)
+		} else {
+			detailView := m.renderDetail()
+			content = detailBoxStyle.Render(detailView)
+		}
 	}
 
-	// Help section - adjust based on height
+	// Help section - adjust based on height and mode
 	var helpView string
 	if m.showHelp && m.heightMode != HeightSmall {
-		// Full help overlay
-		helpLines := []string{
-			"╭─────────────────────────────────────╮",
-			"│           Phím tắt                  │",
-			"├─────────────────────────────────────┤",
-			"│  h/←      Ngày trước                │",
-			"│  l/→      Ngày sau                  │",
-			"│  k/↑      Tuần trước                │",
-			"│  j/↓      Tuần sau                  │",
-			"│  H/[      Tháng trước               │",
-			"│  L/]      Tháng sau                 │",
-			"│  g        Đầu tháng                 │",
-			"│  G        Cuối tháng                │",
-			"│  t        Về hôm nay                │",
-			"│  v/Tab    Đổi chế độ xem            │",
-			"│  Enter    Xem chi tiết ngày         │",
-			"│  ⌫/Esc    Quay lại lịch             │",
-			"│  q        Thoát                     │",
-			"├─────────────────────────────────────┤",
-			fmt.Sprintf("│  View: %-28s │", viewModeNames[m.viewMode]),
-			"╰─────────────────────────────────────╯",
+		// Full help overlay - different for singleDayView
+		var helpLines []string
+		if m.singleDayView {
+			helpLines = []string{
+				"╭─────────────────────────────────────╮",
+				"│     Chi tiết ngày - Phím tắt        │",
+				"├─────────────────────────────────────┤",
+				"│  j/↓      Cuộn xuống                │",
+				"│  k/↑      Cuộn lên                  │",
+				"│  Ctrl+D   Cuộn nửa trang xuống      │",
+				"│  Ctrl+U   Cuộn nửa trang lên        │",
+				"│  h/←      Ngày trước                │",
+				"│  l/→      Ngày sau                  │",
+				"│  H/[      Tháng trước               │",
+				"│  L/]      Tháng sau                 │",
+				"│  t        Về hôm nay                │",
+				"│  ⌫/Esc    Quay lại lịch             │",
+				"│  q        Quay lại lịch             │",
+				"╰─────────────────────────────────────╯",
+			}
+		} else {
+			helpLines = []string{
+				"╭─────────────────────────────────────╮",
+				"│           Phím tắt                  │",
+				"├─────────────────────────────────────┤",
+				"│  h/←      Ngày trước                │",
+				"│  l/→      Ngày sau                  │",
+				"│  k/↑      Tuần trước                │",
+				"│  j/↓      Tuần sau                  │",
+				"│  H/[      Tháng trước               │",
+				"│  L/]      Tháng sau                 │",
+				"│  g        Đầu tháng                 │",
+				"│  G        Cuối tháng                │",
+				"│  t        Về hôm nay                │",
+				"│  v/Tab    Đổi chế độ xem            │",
+				"│  Enter    Xem chi tiết ngày         │",
+				"│  q        Thoát                     │",
+				"├─────────────────────────────────────┤",
+				fmt.Sprintf("│  View: %-28s │", viewModeNames[m.viewMode]),
+				"╰─────────────────────────────────────╯",
+			}
 		}
 		helpView = helpStyle.Render(strings.Join(helpLines, "\n"))
 	} else if m.heightMode == HeightSmall {
 		// Ultra-minimal: just essential keys
-		helpView = helpStyle.Render("hjkl nav  ? help  q quit")
-	} else {
-		// Minimal help indicator
-		statusLine := fmt.Sprintf("View: %s", viewModeNames[m.viewMode])
 		if m.singleDayView {
-			statusLine += "  ⌫ quay lại"
-		} else if m.layoutMode == LayoutCompact {
-			statusLine += "  ↵ chi tiết"
+			helpView = helpStyle.Render("jk cuộn  ^D/^U trang  q quay lại")
+		} else {
+			helpView = helpStyle.Render("hjkl nav  ? help  q quit")
 		}
-		helpView = helpStyle.Render(statusLine + "  ? trợ giúp  q thoát")
+	} else {
+		// Single line help - keep it short
+		if m.singleDayView {
+			helpView = helpStyle.Render(fmt.Sprintf("jk cuộn  ^D/^U trang  hl ngày  q quay lại [h:%d]", m.height))
+		} else {
+			helpView = helpStyle.Render(fmt.Sprintf("hjkl nav  ↵ chi tiết  ? help  q quit [h:%d]", m.height))
+		}
 	}
 
-	// Reduce spacing in small height
-	if m.heightMode == HeightSmall {
-		return lipgloss.JoinVertical(lipgloss.Left, content, helpView)
-	}
-	return lipgloss.JoinVertical(lipgloss.Left, content, "", helpView)
+	// Always join content and help directly (no extra spacing)
+	return lipgloss.JoinVertical(lipgloss.Left, content, helpView)
 }
 
 // renderCalendar renders the calendar grid
@@ -535,6 +658,9 @@ func (m Model) renderDetail() string {
 	nguHanh := calendar.GetNguHanh(dayCanChi)
 	hoangDao := calendar.GetHoangDao(lunar.Month, dayCanChi)
 	gioHoangDao := calendar.GetGioHoangDao(dayCanChi)
+	clashInfo := calendar.GetClashInfo(dayCanChi)
+	directionInfo := calendar.GetDirectionInfo(dayCanChi)
+	lunarInfo := calendar.GetLunarInfo(m.selectedDate) // For Yi/Ji activities
 
 	// Styles
 	bigNumStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("255"))
@@ -542,6 +668,7 @@ func (m Model) renderDetail() string {
 	subtleStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
 	goodStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("82"))
 	badStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	warnStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("208")) // Orange for clash/evil
 
 	// Weekday
 	weekday := int(m.selectedDate.Weekday())
@@ -551,14 +678,15 @@ func (m Model) renderDetail() string {
 		weekday--
 	}
 
-	lunarMonthStr := lunarMonthNames[lunar.Month]
+	// Get month Can Chi from lunarInfo
+	monthCanChi := lunarInfo.MonthGanZhi
 	if lunar.IsLeapMonth {
-		lunarMonthStr += " Nhuận"
+		monthCanChi += " Nhuận"
 	}
 
 	// Single day view with wider layout - use two columns
 	if m.singleDayView && m.width >= 50 {
-		return m.renderDetailWide(lunar, dayCanChi, nguHanh, hoangDao, gioHoangDao, weekday, lunarMonthStr)
+		return m.renderDetailWide(lunar, dayCanChi, nguHanh, hoangDao, gioHoangDao, weekday, monthCanChi)
 	}
 
 	var sb strings.Builder
@@ -571,7 +699,7 @@ func (m Model) renderDetail() string {
 		sb.WriteString("\n")
 
 		// Line 2: Lunar info
-		sb.WriteString(subtleStyle.Render(fmt.Sprintf("Âm: %d Th.%s %s", lunar.Day, lunarMonthStr, lunar.CanChi)))
+		sb.WriteString(subtleStyle.Render(fmt.Sprintf("Âm: %d %s (%s)", lunar.Day, monthCanChi, lunar.CanChi)))
 		sb.WriteString("\n")
 
 		// Line 3: Can Chi + Hoàng Đạo
@@ -585,9 +713,12 @@ func (m Model) renderDetail() string {
 		return sb.String()
 	}
 
-	// Determine if we should show full content (singleDayView always shows full)
-	showFull := m.heightMode == HeightFull || m.singleDayView
-	showMedium := m.heightMode == HeightMedium && !m.singleDayView
+	// Responsive height levels (singleDayView always shows full)
+	showFull := m.heightMode == HeightFull || m.singleDayView                        // All sections including Nên làm
+	showHigh := m.heightMode == HeightHigh && !m.singleDayView                       // Hướng + Giờ Hoàng Đạo, no Nên làm
+	showMedium := m.heightMode == HeightMedium && !m.singleDayView                   // Compact Giờ tốt, Nên làm count
+	showDirections := showFull || showHigh                                           // Show Hướng xuất hành
+	showGioFull := showFull || showHigh                                              // Show full Giờ Hoàng Đạo
 
 	// === Dương lịch ===
 	sb.WriteString(titleStyle.Render("Dương lịch") + "\n")
@@ -600,25 +731,17 @@ func (m Model) renderDetail() string {
 		sb.WriteString("\n\n")
 	}
 
-	// === Âm lịch ===
-	sb.WriteString(titleStyle.Render("Âm lịch") + "\n")
+	// === Âm lịch + Ngày Can Chi (compact) ===
+	phaseIdx := getMoonPhaseIndex(lunar.Day)
+	yinYangSymbol := "+"
+	if nguHanh.YinYang == "Âm" {
+		yinYangSymbol = "-"
+	}
+	sb.WriteString(titleStyle.Render("Âm lịch") + " " + moonEmojis[phaseIdx] + "\n")
+	sb.WriteString(normalStyle.Render(dayCanChi.CanChi) + " ")
+	sb.WriteString(subtleStyle.Render(nguHanh.Symbol + yinYangSymbol) + "\n")
 	sb.WriteString(bigNumStyle.Render(fmt.Sprintf("%d", lunar.Day)) + " ")
-	sb.WriteString(subtleStyle.Render("Th."+lunarMonthStr) + "\n")
-	sb.WriteString(subtleStyle.Render("Năm "+lunar.CanChi))
-	if showMedium {
-		sb.WriteString("\n")
-	} else {
-		sb.WriteString("\n\n")
-	}
-
-	// === Ngày Can Chi ===
-	sb.WriteString(titleStyle.Render("Ngày "+dayCanChi.CanChi) + "\n")
-	sb.WriteString(normalStyle.Render(fmt.Sprintf("%s %s (%s)", nguHanh.Symbol, nguHanh.Element, nguHanh.YinYang)))
-	if showMedium {
-		sb.WriteString("\n")
-	} else {
-		sb.WriteString("\n\n")
-	}
+	sb.WriteString(subtleStyle.Render(monthCanChi+" ("+lunar.CanChi+")") + "\n")
 
 	// === Hoàng Đạo ===
 	if hoangDao.IsHoangDao {
@@ -627,11 +750,8 @@ func (m Model) renderDetail() string {
 		sb.WriteString(badStyle.Render("Hắc Đạo ─ "+hoangDao.Name) + "\n")
 	}
 
-	// Moon phase
-	if showFull {
-		phaseIdx := getMoonPhaseIndex(lunar.Day)
-		sb.WriteString(subtleStyle.Render(moonEmojis[phaseIdx]+" "+moonPhaseNames[phaseIdx]) + "\n")
-	}
+	// === Xung (Clash animal) ===
+	sb.WriteString(warnStyle.Render(fmt.Sprintf("Xung: %s", clashInfo.ClashAnimal)) + "\n")
 
 	// Special days
 	if lunar.Day == 1 {
@@ -642,15 +762,78 @@ func (m Model) renderDetail() string {
 		sb.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("213")).Render("★ Ba mươi") + "\n")
 	}
 
+	// === Hướng xuất hành (Travel Directions) ===
+	if showDirections {
+		sb.WriteString("\n")
+		sb.WriteString(titleStyle.Render("Hướng xuất hành") + "\n")
+		sb.WriteString(subtleStyle.Render(fmt.Sprintf("Hỷ Thần: %s", directionInfo.GodOfJoy)) + "\n")
+		sb.WriteString(subtleStyle.Render(fmt.Sprintf("Phúc Thần: %s", directionInfo.GodOfHappiness)) + "\n")
+		sb.WriteString(subtleStyle.Render(fmt.Sprintf("Tài Thần: %s", directionInfo.GodOfWealth)) + "\n")
+		sb.WriteString(warnStyle.Render(fmt.Sprintf("Sát: %s (tránh)", directionInfo.EvilDir)) + "\n")
+	}
+
 	// === Giờ Hoàng Đạo ===
-	if showFull {
+	if showGioFull {
 		sb.WriteString("\n")
 		sb.WriteString(titleStyle.Render("Giờ Hoàng Đạo") + "\n")
 		for i := 0; i < 6; i += 2 {
 			line := fmt.Sprintf("%s %s • %s %s",
 				gioHoangDao[i].Branch, gioHoangDao[i].TimeRange,
 				gioHoangDao[i+1].Branch, gioHoangDao[i+1].TimeRange)
-			sb.WriteString(subtleStyle.Render(line) + "\n")
+			sb.WriteString(goodStyle.Render(line) + "\n")
+		}
+	} else if showMedium && len(gioHoangDao) > 0 {
+		// Compact: show first 2 hours only
+		sb.WriteString(titleStyle.Render("Giờ tốt") + " ")
+		sb.WriteString(goodStyle.Render(fmt.Sprintf("%s %s, %s %s",
+			gioHoangDao[0].Branch, gioHoangDao[0].TimeRange,
+			gioHoangDao[1].Branch, gioHoangDao[1].TimeRange)) + "\n")
+	}
+
+	// === Nên làm (宜) ===
+	if showFull && len(lunarInfo.Yi) > 0 {
+		sb.WriteString("\n")
+		sb.WriteString(titleStyle.Render("Nên làm") + "\n")
+		// Show up to 6 activities
+		maxYi := 6
+		if len(lunarInfo.Yi) < maxYi {
+			maxYi = len(lunarInfo.Yi)
+		}
+		for i := 0; i < maxYi; i += 2 {
+			if i+1 < maxYi {
+				sb.WriteString(goodStyle.Render(fmt.Sprintf("• %s • %s", lunarInfo.Yi[i], lunarInfo.Yi[i+1])) + "\n")
+			} else {
+				sb.WriteString(goodStyle.Render(fmt.Sprintf("• %s", lunarInfo.Yi[i])) + "\n")
+			}
+		}
+		if len(lunarInfo.Yi) > maxYi {
+			sb.WriteString(subtleStyle.Render(fmt.Sprintf("  ...và %d việc khác", len(lunarInfo.Yi)-maxYi)) + "\n")
+		}
+	} else if showMedium && len(lunarInfo.Yi) > 0 {
+		// Compact: show count only
+		sb.WriteString(titleStyle.Render("Nên làm") + " ")
+		sb.WriteString(goodStyle.Render(fmt.Sprintf("%d việc", len(lunarInfo.Yi))) + "\n")
+	}
+
+	// === Không nên (忌) === Only show when we have extra height
+	showKhongNen := (m.height >= minHeightExtra || m.singleDayView) && len(lunarInfo.Ji) > 0
+	if showKhongNen {
+		sb.WriteString("\n")
+		sb.WriteString(titleStyle.Render("Không nên") + "\n")
+		// Show up to 4 activities
+		maxJi := 4
+		if len(lunarInfo.Ji) < maxJi {
+			maxJi = len(lunarInfo.Ji)
+		}
+		for i := 0; i < maxJi; i += 2 {
+			if i+1 < maxJi {
+				sb.WriteString(badStyle.Render(fmt.Sprintf("• %s • %s", lunarInfo.Ji[i], lunarInfo.Ji[i+1])) + "\n")
+			} else {
+				sb.WriteString(badStyle.Render(fmt.Sprintf("• %s", lunarInfo.Ji[i])) + "\n")
+			}
+		}
+		if len(lunarInfo.Ji) > maxJi {
+			sb.WriteString(subtleStyle.Render(fmt.Sprintf("  ...và %d việc khác", len(lunarInfo.Ji)-maxJi)) + "\n")
 		}
 	}
 
@@ -658,13 +841,19 @@ func (m Model) renderDetail() string {
 }
 
 // renderDetailWide renders detail in a two-column layout for single day view
-func (m Model) renderDetailWide(lunar calendar.LunarDate, dayCanChi calendar.DayCanChi, nguHanh calendar.NguHanh, hoangDao calendar.HoangDao, gioHoangDao []calendar.GioHoangDao, weekday int, lunarMonthStr string) string {
+func (m Model) renderDetailWide(lunar calendar.LunarDate, dayCanChi calendar.DayCanChi, nguHanh calendar.NguHanh, hoangDao calendar.HoangDao, gioHoangDao []calendar.GioHoangDao, weekday int, monthCanChi string) string {
+	// Get additional info
+	clashInfo := calendar.GetClashInfo(dayCanChi)
+	directionInfo := calendar.GetDirectionInfo(dayCanChi)
+	lunarInfo := calendar.GetLunarInfo(m.selectedDate) // For Yi/Ji activities
+
 	// Styles
 	bigNumStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("255"))
 	normalStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("252"))
 	subtleStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
 	goodStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("82"))
 	badStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	warnStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("208"))
 
 	// Calculate column width based on available space (subtract borders, padding, gap)
 	availableWidth := m.width - 10 // borders + padding + gap
@@ -705,20 +894,31 @@ func (m Model) renderDetailWide(lunar calendar.LunarDate, dayCanChi calendar.Day
 		leftCol.WriteString(badStyle.Render("Hắc Đạo ─ "+hoangDao.Name) + "\n")
 	}
 
-	// Build right column (Âm lịch + Moon + Giờ Hoàng Đạo)
+	// Clash animal
+	leftCol.WriteString(warnStyle.Render(fmt.Sprintf("Xung: %s", clashInfo.ClashAnimal)) + "\n")
+
+	// Hướng xuất hành (Travel directions)
+	if !compact {
+		leftCol.WriteString("\n")
+		leftCol.WriteString(titleStyle.Render("Hướng xuất hành") + "\n")
+		leftCol.WriteString(subtleStyle.Render(fmt.Sprintf("Hỷ Thần: %s", directionInfo.GodOfJoy)) + "\n")
+		leftCol.WriteString(subtleStyle.Render(fmt.Sprintf("Phúc Thần: %s", directionInfo.GodOfHappiness)) + "\n")
+		leftCol.WriteString(subtleStyle.Render(fmt.Sprintf("Tài Thần: %s", directionInfo.GodOfWealth)) + "\n")
+		leftCol.WriteString(warnStyle.Render(fmt.Sprintf("Sát: %s (tránh)", directionInfo.EvilDir)) + "\n")
+	}
+
+	// Build right column (Âm lịch + Giờ Hoàng Đạo)
 	var rightCol strings.Builder
-	rightCol.WriteString(titleStyle.Render("Âm lịch") + " ")
-	rightCol.WriteString(subtleStyle.Render("Năm "+lunar.CanChi) + "\n")
+	phaseIdx := getMoonPhaseIndex(lunar.Day)
+	rightCol.WriteString(titleStyle.Render("Âm lịch") + " " + moonEmojis[phaseIdx] + "\n")
 	rightCol.WriteString(bigNumStyle.Render(fmt.Sprintf("%d", lunar.Day)) + " ")
-	rightCol.WriteString(subtleStyle.Render("Th."+lunarMonthStr))
+	rightCol.WriteString(subtleStyle.Render(monthCanChi) + " ")
+	rightCol.WriteString(subtleStyle.Render("("+lunar.CanChi+")"))
 	if compact {
 		rightCol.WriteString("\n")
 	} else {
 		rightCol.WriteString("\n\n")
 	}
-
-	phaseIdx := getMoonPhaseIndex(lunar.Day)
-	rightCol.WriteString(subtleStyle.Render(moonEmojis[phaseIdx]+" "+moonPhaseNames[phaseIdx]) + "\n")
 
 	// Special days
 	if lunar.Day == 1 {
@@ -738,6 +938,37 @@ func (m Model) renderDetailWide(lunar calendar.LunarDate, dayCanChi calendar.Day
 			gioHoangDao[i].Branch, gioHoangDao[i].TimeRange,
 			gioHoangDao[i+1].Branch, gioHoangDao[i+1].TimeRange)
 		rightCol.WriteString(subtleStyle.Render(line) + "\n")
+	}
+
+	// Yi/Ji activities - add to left column if not compact
+	if !compact && len(lunarInfo.Yi) > 0 {
+		leftCol.WriteString("\n")
+		leftCol.WriteString(titleStyle.Render("Nên làm") + "\n")
+		maxYi := 4
+		if len(lunarInfo.Yi) < maxYi {
+			maxYi = len(lunarInfo.Yi)
+		}
+		for i := 0; i < maxYi; i++ {
+			leftCol.WriteString(goodStyle.Render(fmt.Sprintf("• %s", lunarInfo.Yi[i])) + "\n")
+		}
+		if len(lunarInfo.Yi) > maxYi {
+			leftCol.WriteString(subtleStyle.Render(fmt.Sprintf("  +%d", len(lunarInfo.Yi)-maxYi)) + "\n")
+		}
+	}
+
+	if !compact && len(lunarInfo.Ji) > 0 {
+		rightCol.WriteString("\n")
+		rightCol.WriteString(titleStyle.Render("Không nên") + "\n")
+		maxJi := 4
+		if len(lunarInfo.Ji) < maxJi {
+			maxJi = len(lunarInfo.Ji)
+		}
+		for i := 0; i < maxJi; i++ {
+			rightCol.WriteString(badStyle.Render(fmt.Sprintf("• %s", lunarInfo.Ji[i])) + "\n")
+		}
+		if len(lunarInfo.Ji) > maxJi {
+			rightCol.WriteString(subtleStyle.Render(fmt.Sprintf("  +%d", len(lunarInfo.Ji)-maxJi)) + "\n")
+		}
 	}
 
 	// Style columns with fixed width
@@ -772,6 +1003,141 @@ func getMoonPhaseIndex(lunarDay int) int {
 	default:
 		return 7 // Waning crescent
 	}
+}
+
+// renderFullDetail renders the complete detail view with ALL information (for scrollable viewport)
+func (m Model) renderFullDetail() string {
+	lunar := calendar.GetLunarDate(m.selectedDate)
+	dayCanChi := calendar.GetDayCanChi(m.selectedDate)
+	nguHanh := calendar.GetNguHanh(dayCanChi)
+	hoangDao := calendar.GetHoangDao(lunar.Month, dayCanChi)
+	gioHoangDao := calendar.GetGioHoangDao(dayCanChi)
+	gioHacDao := calendar.GetGioHacDao(dayCanChi)
+	clashInfo := calendar.GetClashInfo(dayCanChi)
+	directionInfo := calendar.GetDirectionInfo(dayCanChi)
+	lunarInfo := calendar.GetLunarInfo(m.selectedDate)
+
+	// Styles
+	bigNumStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("255"))
+	normalStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("252"))
+	subtleStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("250"))
+	goodStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("82"))
+	badStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	warnStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("208"))
+
+	// Weekday
+	weekday := int(m.selectedDate.Weekday())
+	if weekday == 0 {
+		weekday = 6
+	} else {
+		weekday--
+	}
+
+	monthCanChi := lunarInfo.MonthGanZhi
+	if lunar.IsLeapMonth {
+		monthCanChi += " Nhuận"
+	}
+
+	var sb strings.Builder
+
+	// === Dương lịch ===
+	sb.WriteString(titleStyle.Render("Dương lịch") + "\n")
+	sb.WriteString(normalStyle.Render(dayNamesFull[weekday]) + "\n")
+	sb.WriteString(bigNumStyle.Render(fmt.Sprintf("%d", m.selectedDate.Day())) + " ")
+	sb.WriteString(subtleStyle.Render(fmt.Sprintf("Th.%d/%d", m.selectedDate.Month(), m.selectedDate.Year())))
+	sb.WriteString("\n\n")
+
+	// === Âm lịch + Ngày Can Chi (compact) ===
+	phaseIdx := getMoonPhaseIndex(lunar.Day)
+	yinYangSymbol := "+"
+	if nguHanh.YinYang == "Âm" {
+		yinYangSymbol = "-"
+	}
+	sb.WriteString(titleStyle.Render("Âm lịch") + " " + moonEmojis[phaseIdx] + "\n")
+	sb.WriteString(normalStyle.Render(dayCanChi.CanChi) + " ")
+	sb.WriteString(subtleStyle.Render(nguHanh.Symbol+yinYangSymbol) + "\n")
+	sb.WriteString(bigNumStyle.Render(fmt.Sprintf("%d", lunar.Day)) + " ")
+	sb.WriteString(subtleStyle.Render(monthCanChi+" ("+lunar.CanChi+")") + "\n")
+
+	// Special days
+	if lunar.Day == 1 {
+		sb.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("213")).Render("★ Mùng Một") + "\n")
+	} else if lunar.Day == 15 {
+		sb.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("213")).Render("★ Rằm") + "\n")
+	} else if lunar.Day == 30 {
+		sb.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("213")).Render("★ Ba mươi") + "\n")
+	}
+
+	// === Hoàng Đạo ===
+	sb.WriteString("\n")
+	if hoangDao.IsHoangDao {
+		sb.WriteString(goodStyle.Render("Hoàng Đạo ✓ "+hoangDao.Name) + "\n")
+	} else {
+		sb.WriteString(badStyle.Render("Hắc Đạo ─ "+hoangDao.Name) + "\n")
+	}
+
+	// === Xung (Clash animal) ===
+	sb.WriteString(warnStyle.Render(fmt.Sprintf("Xung: %s", clashInfo.ClashAnimal)) + "\n")
+
+	// === Hướng xuất hành (Travel Directions) ===
+	sb.WriteString("\n")
+	sb.WriteString(titleStyle.Render("Hướng xuất hành") + "\n")
+	sb.WriteString(subtleStyle.Render(fmt.Sprintf("Hỷ Thần: %s", directionInfo.GodOfJoy)) + "\n")
+	sb.WriteString(subtleStyle.Render(fmt.Sprintf("Phúc Thần: %s", directionInfo.GodOfHappiness)) + "\n")
+	sb.WriteString(subtleStyle.Render(fmt.Sprintf("Tài Thần: %s", directionInfo.GodOfWealth)) + "\n")
+	sb.WriteString(warnStyle.Render(fmt.Sprintf("Sát: %s (tránh)", directionInfo.EvilDir)) + "\n")
+
+	// === Giờ Hoàng Đạo ===
+	sb.WriteString("\n")
+	sb.WriteString(titleStyle.Render("Giờ Hoàng Đạo") + " " + goodStyle.Render("(tốt)") + "\n")
+	for _, gio := range gioHoangDao {
+		sb.WriteString(goodStyle.Render(fmt.Sprintf("• %s %s", gio.Branch, gio.TimeRange)) + "\n")
+	}
+
+	// === Giờ Hắc Đạo ===
+	sb.WriteString("\n")
+	sb.WriteString(titleStyle.Render("Giờ Hắc Đạo") + " " + badStyle.Render("(xấu)") + "\n")
+	for _, gio := range gioHacDao {
+		sb.WriteString(badStyle.Render(fmt.Sprintf("• %s %s", gio.Branch, gio.TimeRange)) + "\n")
+	}
+
+	// === Nên làm (宜) - Show ALL ===
+	if len(lunarInfo.Yi) > 0 {
+		sb.WriteString("\n")
+		sb.WriteString(titleStyle.Render("Nên làm") + "\n")
+		for _, activity := range lunarInfo.Yi {
+			sb.WriteString(goodStyle.Render(fmt.Sprintf("• %s", activity)) + "\n")
+		}
+	}
+
+	// === Không nên (忌) - Show ALL ===
+	if len(lunarInfo.Ji) > 0 {
+		sb.WriteString("\n")
+		sb.WriteString(titleStyle.Render("Không nên") + "\n")
+		for _, activity := range lunarInfo.Ji {
+			sb.WriteString(badStyle.Render(fmt.Sprintf("• %s", activity)) + "\n")
+		}
+	}
+
+	// === Cát Thần (Auspicious spirits) ===
+	if len(lunarInfo.JiShen) > 0 {
+		sb.WriteString("\n")
+		sb.WriteString(titleStyle.Render("Cát Thần") + "\n")
+		for _, spirit := range lunarInfo.JiShen {
+			sb.WriteString(goodStyle.Render(fmt.Sprintf("• %s", spirit)) + "\n")
+		}
+	}
+
+	// === Hung Thần (Inauspicious spirits) ===
+	if len(lunarInfo.XiongSha) > 0 {
+		sb.WriteString("\n")
+		sb.WriteString(titleStyle.Render("Hung Thần") + "\n")
+		for _, spirit := range lunarInfo.XiongSha {
+			sb.WriteString(badStyle.Render(fmt.Sprintf("• %s", spirit)) + "\n")
+		}
+	}
+
+	return sb.String()
 }
 
 // Run starts the TUI

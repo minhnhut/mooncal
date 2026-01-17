@@ -48,14 +48,34 @@ go build -o mooncal
 # Run TUI (interactive mode)
 ./mooncal
 
-# Run print mode
+# Print month calendar
 ./mooncal -p              # Current month
 ./mooncal -p 1 2026       # January 2026
 ./mooncal -p -e           # With moon phase emoji
 ./mooncal -p -l           # Lunar days only
+./mooncal -p -y 2026      # Full year
+./mooncal -p -3           # 3 months
+
+# Current day info (for tmux/statusline)
+./mooncal -c              # Full: 🌔 17/Chạp Giáp_Tý ✓
+./mooncal -c -d           # Lunar day only: 17
+./mooncal -c -m           # Moon emoji only: 🌔
+./mooncal -c -s           # Hoàng Đạo status: ✓ or ─
+./mooncal -c -k           # Can Chi: Giáp Tý
+./mooncal -c -m -d        # Combine: 🌔 17
 
 # Help
 ./mooncal -h
+```
+
+## Tmux Integration
+
+Example tmux statusline config:
+```bash
+# In ~/.tmux.conf
+set -g status-right "#(mooncal -c -m) #(mooncal -c -d)"
+# Or full info:
+set -g status-right "#(mooncal -c)"
 ```
 
 ## TUI Keybindings
