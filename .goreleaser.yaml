@@ -23,7 +23,7 @@ archives:
 brews:
   - repository:
       owner: minhnhut
-      name: homebrew-mooncal
+      name: mooncal
       branch: main
     directory: Formula
     homepage: "https://github.com/minhnhut/mooncal"
