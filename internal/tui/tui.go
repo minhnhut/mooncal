@@ -35,7 +35,7 @@ var moonPhaseNames = []string{
 }
 
 // Five elements symbols and colors
-var elementEmojis = []string{"🌳", "🔥", "🌍", "🪙", "💧"}
+var elementEmojis = []string{"🌳", "🔥", "🪨", "💰", "💧"}
 var elementShort = []string{"Mộc", "Hỏa", "Thổ", "Kim", "Thủy"}
 
 // ViewMode represents different calendar display modes
