@@ -19,6 +19,14 @@ A terminal-based Vietnamese lunar calendar (Âm lịch) with an interactive TUI 
 
 ## Installation
 
+### Homebrew
+
+```bash
+brew install minhnhut/mooncal/mooncal
+```
+
+### From source
+
 ```bash
 # Clone the repository
 git clone https://github.com/minhnhut/mooncal.git

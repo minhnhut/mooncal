@@ -1,3 +1,5 @@
+version: 2
+
 project_name: mooncal
 
 before:
@@ -17,13 +19,13 @@ builds:
       - -s -w -X main.version={{.Version}}
 
 archives:
-  - format: tar.gz
+  - formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
 
 brews:
   - repository:
       owner: minhnhut
-      name: mooncal
+      name: homebrew-mooncal
       branch: main
     directory: Formula
     homepage: "https://github.com/minhnhut/mooncal"
