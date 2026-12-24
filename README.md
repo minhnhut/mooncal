@@ -303,7 +303,7 @@ General:
 
 - [Bubbletea](https://github.com/charmbracelet/bubbletea) - TUI framework
 - [Lipgloss](https://github.com/charmbracelet/lipgloss) - Style definitions
-- [Carbon](https://github.com/golang-module/carbon) - Lunar calendar conversion
+- [lunar-go](https://github.com/6tail/lunar-go) - Almanac data (activities and spirits)
 
 ## License
 

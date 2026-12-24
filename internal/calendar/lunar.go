@@ -1,10 +1,7 @@
 package calendar
 
 import (
-	"sort"
 	"time"
-
-	"github.com/golang-module/carbon/v2"
 )
 
 // LunarDate represents a Vietnamese lunar calendar date
@@ -72,20 +69,13 @@ var vnStems = []string{
 	"Quý",  // Water-
 }
 
-// GetLunarDate converts a Gregorian date to Vietnamese lunar date
+// GetLunarDate converts a Gregorian date to Vietnamese lunar date (UTC+7)
 func GetLunarDate(t time.Time) LunarDate {
-	c := carbon.CreateFromStdTime(t)
-	lunar := c.Lunar()
-
-	year := lunar.Year()
-	month := lunar.Month()
-	day := lunar.Day()
-	isLeapMonth := lunar.IsLeapMonth()
+	year, month, day, isLeapMonth := solarToLunar(t.Year(), int(t.Month()), t.Day())
 
 	// Calculate Vietnamese Can Chi
-	stem := vnStems[(year-4)%10]
-	branch := vnAnimals[(year-4)%12]
-	canChi := stem + " " + branch
+	stem := vnStems[mod(year-4, 10)]
+	branch := vnAnimals[mod(year-4, 12)]
 
 	return LunarDate{
 		Year:        year,
@@ -95,8 +85,18 @@ func GetLunarDate(t time.Time) LunarDate {
 		Animal:      branch,
 		Stem:        stem,
 		Branch:      branch,
-		CanChi:      canChi,
+		CanChi:      stem + " " + branch,
 	}
+}
+
+// GetMonthCanChi returns the Can Chi of a lunar month. Month 1 is always Dần,
+// and its stem follows from the year stem (Giáp/Kỷ years start at Bính Dần).
+// A leap month shares the Can Chi of the month it repeats.
+func GetMonthCanChi(lunar LunarDate) string {
+	yearStem := mod(lunar.Year-4, 10)
+	stem := (yearStem%5*2 + 2 + lunar.Month - 1) % 10
+	branch := (lunar.Month + 1) % 12
+	return vnStems[stem] + " " + vnAnimals[branch]
 }
 
 // GetMonthName returns Vietnamese month name
@@ -134,17 +134,17 @@ var hoangDaoNames = []string{"Thanh Long", "Minh Đường", "Kim Quỹ", "Thiê
 // Hắc Đạo names (6 inauspicious)
 var hacDaoNames = []string{"Thiên Hình", "Chu Tước", "Bạch Hổ", "Thiên Lao", "Huyền Vũ", "Câu Trần"}
 
-// The 12-position cycle alternating Hoàng Đạo and Hắc Đạo
-// Position 0=Thanh Long(HD), 1=Minh Đường(HD), 2=Thiên Hình(Hac), 3=Chu Tước(Hac)...
+// The 12 day/hour stars in their traditional order:
+// 青龙 明堂 天刑 朱雀 金匮 天德 白虎 玉堂 天牢 玄武 司命 勾陈
 var dayTypeNames = []string{
 	"Thanh Long", "Minh Đường", "Thiên Hình", "Chu Tước",
-	"Kim Quỹ", "Thiên Đức", "Bạch Hổ", "Thiên Lao",
-	"Ngọc Đường", "Tư Mệnh", "Huyền Vũ", "Câu Trần",
+	"Kim Quỹ", "Thiên Đức", "Bạch Hổ", "Ngọc Đường",
+	"Thiên Lao", "Huyền Vũ", "Tư Mệnh", "Câu Trần",
 }
 var dayTypeIsHoangDao = []bool{
 	true, true, false, false,
-	true, true, false, false,
-	true, true, false, false,
+	true, true, false, true,
+	false, false, true, false,
 }
 
 // Starting branch index for each lunar month (1-12)
@@ -282,55 +282,31 @@ var hourTimeRanges = []string{
 
 // GetGioHoangDao returns the 6 auspicious hours for a given day, sorted by time (Tý first)
 func GetGioHoangDao(dayCanChi DayCanChi) []GioHoangDao {
-	// Hoàng Đạo hour positions based on day's earthly branch
-	// The pattern: positions 0, 1, 4, 5, 8, 9 relative to starting branch
-	hoangDaoOffsets := []int{0, 1, 4, 5, 8, 9}
-
-	// Starting hour branch for each day branch
-	startBranch := dayCanChi.BranchIndex
-
-	// Collect hour branch indices
-	hourBranches := make([]int, 6)
-	for i, offset := range hoangDaoOffsets {
-		hourBranches[i] = (startBranch + offset) % 12
-	}
-
-	// Sort by branch index (0=Tý, 1=Sửu, etc.) to get chronological order
-	sort.Ints(hourBranches)
-
-	result := make([]GioHoangDao, 6)
-	for i, hourBranch := range hourBranches {
-		result[i] = GioHoangDao{
-			Branch:    vnAnimals[hourBranch],
-			TimeRange: hourTimeRanges[hourBranch],
-		}
-	}
-
-	return result
+	return hoursByType(dayCanChi, true)
 }
 
 // GetGioHacDao returns the 6 inauspicious hours for a given day, sorted by time (Tý first)
 func GetGioHacDao(dayCanChi DayCanChi) []GioHoangDao {
-	// Hắc Đạo hour positions: 2, 3, 6, 7, 10, 11 relative to starting branch
-	hacDaoOffsets := []int{2, 3, 6, 7, 10, 11}
+	return hoursByType(dayCanChi, false)
+}
 
-	startBranch := dayCanChi.BranchIndex
+// hoursByType returns the day's Hoàng Đạo or Hắc Đạo hours in chronological order.
+// The 12 stars run through the hours from Thanh Long, whose hour depends on the
+// day branch: Tý/Ngọ → Thân, Sửu/Mùi → Tuất, Dần/Thân → Tý, Mão/Dậu → Dần,
+// Thìn/Tuất → Thìn, Tỵ/Hợi → Ngọ.
+func hoursByType(dayCanChi DayCanChi, isHoangDao bool) []GioHoangDao {
+	thanhLongHour := (8 + 2*dayCanChi.BranchIndex) % 12
 
-	hourBranches := make([]int, 6)
-	for i, offset := range hacDaoOffsets {
-		hourBranches[i] = (startBranch + offset) % 12
-	}
-
-	sort.Ints(hourBranches)
-
-	result := make([]GioHoangDao, 6)
-	for i, hourBranch := range hourBranches {
-		result[i] = GioHoangDao{
-			Branch:    vnAnimals[hourBranch],
-			TimeRange: hourTimeRanges[hourBranch],
+	result := make([]GioHoangDao, 0, 6)
+	for hourBranch := range vnAnimals {
+		position := (hourBranch - thanhLongHour + 12) % 12
+		if dayTypeIsHoangDao[position] == isHoangDao {
+			result = append(result, GioHoangDao{
+				Branch:    vnAnimals[hourBranch],
+				TimeRange: hourTimeRanges[hourBranch],
+			})
 		}
 	}
-
 	return result
 }
 

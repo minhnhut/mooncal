@@ -8,7 +8,7 @@
 
 - **Language:** Go 1.23+
 - **TUI Framework:** [Bubbletea](https://github.com/charmbracelet/bubbletea) + [Lipgloss](https://github.com/charmbracelet/lipgloss)
-- **Lunar Calendar:** [carbon](https://github.com/golang-module/carbon) for lunar date conversion
+- **Lunar Calendar:** own Vietnamese (UTC+7) conversion in `vietnamese.go`; [lunar-go](https://github.com/6tail/lunar-go) for almanac activities and spirits
 
 ## Project Structure
 

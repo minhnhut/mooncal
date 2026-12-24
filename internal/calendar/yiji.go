@@ -155,18 +155,18 @@ func GetLunarInfo(t time.Time) LunarInfo {
 	solar := calendar.NewSolarFromYmd(t.Year(), int(t.Month()), t.Day())
 	lunar := solar.GetLunar()
 
-	// Check if current month is a leap month
-	lunarYear := calendar.NewLunarYear(lunar.GetYear())
-	isLeapMonth := lunarYear.GetLeapMonth() == lunar.GetMonth()
+	// lunar-go follows the Chinese calendar (UTC+8), so dates and month names
+	// come from our own Vietnamese (UTC+7) conversion.
+	vn := GetLunarDate(t)
 
 	info := LunarInfo{
-		Year:        lunar.GetYear(),
-		Month:       lunar.GetMonth(),
-		Day:         lunar.GetDay(),
-		IsLeapMonth: isLeapMonth,
+		Year:        vn.Year,
+		Month:       vn.Month,
+		Day:         vn.Day,
+		IsLeapMonth: vn.IsLeapMonth,
 
-		YearGanZhi:  translateGanZhi(lunar.GetYearInGanZhi()),
-		MonthGanZhi: translateGanZhi(lunar.GetMonthInGanZhi()),
+		YearGanZhi:  vn.CanChi,
+		MonthGanZhi: GetMonthCanChi(vn),
 		DayGanZhi:   translateGanZhi(lunar.GetDayInGanZhi()),
 
 		YearAnimal: translateAnimal(lunar.GetYearZhi()),
@@ -206,15 +206,19 @@ func GetLunarInfo(t time.Time) LunarInfo {
 	// Get spirits
 	jiShenList := lunar.GetDayJiShen()
 	for e := jiShenList.Front(); e != nil; e = e.Next() {
-		if spirit, ok := e.Value.(string); ok {
-			info.JiShen = append(info.JiShen, translateSpirit(spirit))
+		if spirit, ok := e.Value.(string); ok && !dayStars[spirit] {
+			if translated := translateSpirit(spirit); translated != "" {
+				info.JiShen = append(info.JiShen, translated)
+			}
 		}
 	}
 
 	xiongShaList := lunar.GetDayXiongSha()
 	for e := xiongShaList.Front(); e != nil; e = e.Next() {
-		if spirit, ok := e.Value.(string); ok {
-			info.XiongSha = append(info.XiongSha, translateSpirit(spirit))
+		if spirit, ok := e.Value.(string); ok && !dayStars[spirit] {
+			if translated := translateSpirit(spirit); translated != "" {
+				info.XiongSha = append(info.XiongSha, translated)
+			}
 		}
 	}
 
@@ -250,7 +254,7 @@ var activityMap = map[string]string{
 	"安床":   "Đặt giường",
 	"合帐":   "Căng màn",
 	"冠笄":   "Lễ trưởng thành",
-	"订盟":   "Kết giao",
+	"订盟":   "Ăn hỏi",
 	"进人口": "Nhận người",
 	"裁衣":   "Cắt may",
 	"挽面":   "Trang điểm",
@@ -259,7 +263,7 @@ var activityMap = map[string]string{
 	// Burial & Tomb (喪葬墓地)
 	"修坟":   "Sửa mộ",
 	"启钻":   "Khởi toàn",
-	"破土":   "Động thổ",
+	"破土":   "Phá thổ (mộ)",
 	"安葬":   "An táng",
 	"立碑":   "Dựng bia",
 	"成服":   "Thành phục",
@@ -276,7 +280,7 @@ var activityMap = map[string]string{
 	"安门":     "Đặt cửa",
 	"修造":     "Tu sửa",
 	"起基":     "Đặt móng",
-	"动土":     "Khởi công",
+	"动土":     "Động thổ",
 	"上梁":     "Thượng lương",
 	"竖柱":     "Dựng cột",
 	"开井开池": "Đào giếng",
@@ -325,7 +329,7 @@ var activityMap = map[string]string{
 	"出货财": "Xuất hàng",
 	"安机械": "Đặt máy móc",
 	"造车器": "Làm xe",
-	"经络":   "Kinh doanh",
+	"经络":   "Dệt vải",
 	"酝酿":   "Ủ rượu",
 	"作染":   "Nhuộm vải",
 	"鼓铸":   "Đúc kim loại",
@@ -439,6 +443,15 @@ type ShenShaInfo struct {
 	XiongSha []string // Evil spirits (凶煞宜忌)
 }
 
+// dayStars are the 12 Hoàng Đạo / Hắc Đạo stars as lunar-go names them. It picks
+// the day's star by solar-term month, while GetHoangDao uses the lunar month, so
+// GetLunarInfo leaves them out rather than list a star that contradicts it.
+var dayStars = map[string]bool{
+	"青龙": true, "明堂": true, "天刑": true, "朱雀": true,
+	"金匮": true, "宝光": true, "白虎": true, "玉堂": true,
+	"天牢": true, "元武": true, "司命": true, "勾陈": true,
+}
+
 // Spirit name mappings to Vietnamese
 var spiritMap = map[string]string{
 	// Auspicious spirits (吉神)
@@ -486,7 +499,7 @@ var spiritMap = map[string]string{
 	"天巫":   "Thiên Vu",
 	"圣心":   "Thánh Tâm",
 	"五富":   "Ngũ Phú",
-	"不将":   "Bất Tướng",
+	"不将":   "Bất Tương",
 	"敬安":   "Kính An",
 	"玉宇":   "Ngọc Vũ",
 	"鸣犬":   "Minh Khuyển",
@@ -541,7 +554,7 @@ var spiritMap = map[string]string{
 	"木马":   "Mộc Mã",
 	"破败":   "Phá Bại",
 	"勾绞":   "Câu Giảo",
-	"相日":   "Tương Nhật",
+	"相日":   "Tướng Nhật",
 	"吉期":   "Cát Kỳ",
 	"劫煞":   "Kiếp Sát",
 	"月恩":   "Nguyệt Ân",
@@ -572,6 +585,58 @@ var spiritMap = map[string]string{
 	"收":     "Thu",
 	"开":     "Khai",
 	"闭":     "Bế",
+
+	// Less common spirits
+	"七符": "Thất Phù",
+	"七鸟": "Thất Điểu",
+	"三丧": "Tam Tang",
+	"三阴": "Tam Âm",
+	"临日": "Lâm Nhật",
+	"九虎": "Cửu Hổ",
+	"了戾": "Liễu Lệ",
+	"八风": "Bát Phong",
+	"八龙": "Bát Long",
+	"六蛇": "Lục Xà",
+	"单阴": "Đơn Âm",
+	"四离": "Tứ Ly",
+	"四耗": "Tứ Hao",
+	"土府": "Thổ Phủ",
+	"大会": "Đại Hội",
+	"大时": "Đại Thời",
+	"大退": "Đại Thoái",
+	"天狗": "Thiên Cẩu",
+	"天符": "Thiên Phù",
+	"孤辰": "Cô Thần",
+	"孤阳": "Cô Dương",
+	"小会": "Tiểu Hội",
+	"小时": "Tiểu Thời",
+	"成日": "Thành Nhật",
+	"时阴": "Thời Âm",
+	"月刑": "Nguyệt Hình",
+	"月建": "Nguyệt Kiến",
+	"纯阳": "Thuần Dương",
+	"纯阴": "Thuần Âm",
+	"绝阳": "Tuyệt Dương",
+	"绝阴": "Tuyệt Âm",
+	"致死": "Trí Tử",
+	"行狠": "Hành Ngận",
+	"解除": "Giải Trừ",
+	"金堂": "Kim Đường",
+	"阳破阴冲": "Dương Phá Âm Xung",
+	"阳错": "Dương Thác",
+	"阳错阴冲": "Dương Thác Âm Xung",
+	"阴位": "Âm Vị",
+	"阴神": "Âm Thần",
+	"阴道冲阳": "Âm Đạo Xung Dương",
+	"阴错": "Âm Thác",
+	"阴阳交破": "Âm Dương Giao Phá",
+	"阴阳击冲": "Âm Dương Kích Xung",
+	"鬼哭": "Quỷ Khốc",
+	"鸣吠": "Minh Phệ",
+	"鸣吠对": "Minh Phệ Đối",
+	"宝光": "Bảo Quang",
+	"元武": "Huyền Vũ",
+	"无": "", // "none" placeholder
 }
 
 func translateSpirit(chinese string) string {
@@ -594,13 +659,17 @@ func GetDayShenSha(year, month, day int) ShenShaInfo {
 
 	for e := jiShenList.Front(); e != nil; e = e.Next() {
 		if spirit, ok := e.Value.(string); ok {
-			jiShen = append(jiShen, translateSpirit(spirit))
+			if translated := translateSpirit(spirit); translated != "" {
+				jiShen = append(jiShen, translated)
+			}
 		}
 	}
 
 	for e := xiongShaList.Front(); e != nil; e = e.Next() {
 		if spirit, ok := e.Value.(string); ok {
-			xiongSha = append(xiongSha, translateSpirit(spirit))
+			if translated := translateSpirit(spirit); translated != "" {
+				xiongSha = append(xiongSha, translated)
+			}
 		}
 	}
 
