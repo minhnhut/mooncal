@@ -193,6 +193,7 @@ const (
 	minHeightHigh   = 23 // Hướng xuất hành + Giờ Hoàng Đạo, hide Nên làm
 	minHeightMedium = 19 // Hide Hướng xuất hành, compact Giờ tốt, Nên làm count
 	minHeightSmall  = 15 // Minimal
+	minHeightNapAm  = 37 // Side panel has room for the nạp âm line
 )
 
 // HeightMode for vertical responsiveness
@@ -455,9 +456,9 @@ func (m Model) View() string {
 	case LayoutSingleDay:
 		// Detail only (single day view) - use viewport for scrolling
 		if m.singleDayView && m.viewportReady {
-			// Debug: show actual height info and scroll position
+			// Show scroll position
 			scrollPct := int(m.viewport.ScrollPercent() * 100)
-			scrollInfo := fmt.Sprintf(" [h:%d vp:%d ln:%d %d%%]", m.height, m.viewport.Height, m.viewport.TotalLineCount(), scrollPct)
+			scrollInfo := fmt.Sprintf(" %d%%", scrollPct)
 
 			header := titleStyle.Render("Chi tiết ngày") + helpStyle.Render(scrollInfo) + "\n"
 			viewportContent := header + m.viewport.View()
@@ -524,9 +525,9 @@ func (m Model) View() string {
 	} else {
 		// Single line help - keep it short
 		if m.singleDayView {
-			helpView = helpStyle.Render(fmt.Sprintf("jk cuộn  ^D/^U trang  hl ngày  q quay lại [h:%d]", m.height))
+			helpView = helpStyle.Render("jk cuộn  ^D/^U trang  hl ngày  q quay lại")
 		} else {
-			helpView = helpStyle.Render(fmt.Sprintf("hjkl nav  ↵ chi tiết  ? help  q quit [h:%d]", m.height))
+			helpView = helpStyle.Render("hjkl nav  ↵ chi tiết  ? help  q quit")
 		}
 	}
 
@@ -740,6 +741,9 @@ func (m Model) renderDetail() string {
 	sb.WriteString(titleStyle.Render("Âm lịch") + " " + moonEmojis[phaseIdx] + "\n")
 	sb.WriteString(normalStyle.Render(dayCanChi.CanChi) + " ")
 	sb.WriteString(subtleStyle.Render(nguHanh.Symbol + yinYangSymbol) + "\n")
+	if showFull && m.height >= minHeightNapAm {
+		sb.WriteString(subtleStyle.Render(nguHanh.Element+" · "+calendar.GetNapAm(dayCanChi)) + "\n")
+	}
 	sb.WriteString(bigNumStyle.Render(fmt.Sprintf("%d", lunar.Day)) + " ")
 	sb.WriteString(subtleStyle.Render(monthCanChi+" ("+lunar.CanChi+")") + "\n")
 
@@ -885,7 +889,7 @@ func (m Model) renderDetailWide(lunar calendar.LunarDate, dayCanChi calendar.Day
 	if compact {
 		leftCol.WriteString("\n")
 	} else {
-		leftCol.WriteString("\n\n")
+		leftCol.WriteString("\n" + subtleStyle.Render("Nạp âm: "+calendar.GetNapAm(dayCanChi)) + "\n\n")
 	}
 
 	if hoangDao.IsHoangDao {
@@ -1056,6 +1060,7 @@ func (m Model) renderFullDetail() string {
 	sb.WriteString(titleStyle.Render("Âm lịch") + " " + moonEmojis[phaseIdx] + "\n")
 	sb.WriteString(normalStyle.Render(dayCanChi.CanChi) + " ")
 	sb.WriteString(subtleStyle.Render(nguHanh.Symbol+yinYangSymbol) + "\n")
+	sb.WriteString(subtleStyle.Render(nguHanh.Element+" · "+calendar.GetNapAm(dayCanChi)) + "\n")
 	sb.WriteString(bigNumStyle.Render(fmt.Sprintf("%d", lunar.Day)) + " ")
 	sb.WriteString(subtleStyle.Render(monthCanChi+" ("+lunar.CanChi+")") + "\n")
 

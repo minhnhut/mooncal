@@ -196,6 +196,24 @@ func GetNguHanh(dayCanChi DayCanChi) NguHanh {
 	}
 }
 
+// napAmNames lists the 30 nạp âm (納音) elements. Each covers two consecutive
+// days of the 60-day cycle, starting from Giáp Tý.
+var napAmNames = []string{
+	"Hải Trung Kim", "Lô Trung Hỏa", "Đại Lâm Mộc", "Lộ Bàng Thổ", "Kiếm Phong Kim",
+	"Sơn Đầu Hỏa", "Giản Hạ Thủy", "Thành Đầu Thổ", "Bạch Lạp Kim", "Dương Liễu Mộc",
+	"Tuyền Trung Thủy", "Ốc Thượng Thổ", "Tích Lịch Hỏa", "Tùng Bách Mộc", "Trường Lưu Thủy",
+	"Sa Trung Kim", "Sơn Hạ Hỏa", "Bình Địa Mộc", "Bích Thượng Thổ", "Kim Bạch Kim",
+	"Phú Đăng Hỏa", "Thiên Hà Thủy", "Đại Trạch Thổ", "Thoa Xuyến Kim", "Tang Đố Mộc",
+	"Đại Khê Thủy", "Sa Trung Thổ", "Thiên Thượng Hỏa", "Thạch Lựu Mộc", "Đại Hải Thủy",
+}
+
+// GetNapAm returns the nạp âm element of a day, e.g. "Lộ Bàng Thổ" for Tân Mùi.
+// Unlike GetNguHanh, it depends on the whole Can Chi pair, not just the stem.
+func GetNapAm(dayCanChi DayCanChi) string {
+	cycleIndex := mod(6*dayCanChi.StemIndex-5*dayCanChi.BranchIndex, 60)
+	return napAmNames[cycleIndex/2]
+}
+
 // GetHoangDao returns whether a day is Hoàng Đạo (auspicious) or Hắc Đạo
 func GetHoangDao(lunarMonth int, dayCanChi DayCanChi) HoangDao {
 	// Get the starting branch for this lunar month
@@ -364,20 +382,19 @@ func GetDirectionInfo(dayCanChi DayCanChi) DirectionInfo {
 		joyDir, joyDirEN = "Đông Nam", "Southeast"
 	}
 
-	// God of Wealth (財神) based on heavenly stem - Traditional formula:
-	// "甲艮乙坤丙丁兑，戊己财神坐坎位；庚辛正东壬癸南"
-	// 甲→艮(NE), 乙→坤(SW), 丙丁→兑(W), 戊己→坎(N), 庚辛→震(E), 壬癸→离(S)
+	// God of Wealth (財神) based on heavenly stem, as printed in Vietnamese
+	// calendars. Chinese almanacs use other tables (e.g. 庚辛 → East).
 	wealthDirs := []struct{ vn, en string }{
-		{"Đông Bắc", "Northeast"}, // Giáp(0) → 艮
-		{"Tây Nam", "Southwest"},  // Ất(1) → 坤
-		{"Tây", "West"},           // Bính(2) → 兑
-		{"Tây", "West"},           // Đinh(3) → 兑
-		{"Bắc", "North"},          // Mậu(4) → 坎
-		{"Bắc", "North"},          // Kỷ(5) → 坎
-		{"Đông", "East"},          // Canh(6) → 震
-		{"Đông", "East"},          // Tân(7) → 震
-		{"Nam", "South"},          // Nhâm(8) → 离
-		{"Nam", "South"},          // Quý(9) → 离
+		{"Đông Nam", "Southeast"}, // Giáp(0)
+		{"Đông Nam", "Southeast"}, // Ất(1)
+		{"Đông", "East"},          // Bính(2)
+		{"Đông", "East"},          // Đinh(3)
+		{"Bắc", "North"},          // Mậu(4)
+		{"Nam", "South"},          // Kỷ(5)
+		{"Tây Nam", "Southwest"},  // Canh(6)
+		{"Tây Nam", "Southwest"},  // Tân(7)
+		{"Tây", "West"},           // Nhâm(8)
+		{"Tây Bắc", "Northwest"},  // Quý(9)
 	}
 
 	// God of Happiness (福神) based on heavenly stem - Traditional formula:

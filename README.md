@@ -188,7 +188,8 @@ The right panel shows detailed information for the selected date:
 - **Dương lịch**: Western date and day of week
 - **Âm lịch**: Lunar date, month, and year with Can Chi
 - **Ngày Can Chi**: Daily Can Chi (60-day cycle)
-- **Ngũ Hành**: Five Elements (Mộc/Hỏa/Thổ/Kim/Thủy) with Âm/Dương
+- **Ngũ Hành**: Five Elements (Mộc/Hỏa/Thổ/Kim/Thủy) with Âm/Dương, from the day's stem
+- **Nạp âm** (納音): Element of the full Can Chi pair, e.g. Lộ Bàng Thổ for Tân Mùi
 - **Hoàng Đạo / Hắc Đạo**: Auspicious or inauspicious day indicator
 - **Xung**: Clash animal (con giáp xung khắc)
 - **Hướng xuất hành**: Travel directions
@@ -256,16 +257,17 @@ Formula: *"甲己正北是福神，丙辛西北乾宫存。乙庚坤位戊癸艮
 
 ### Tài Thần (財神) - God of Wealth
 
-Formula: *"甲艮乙坤丙丁兑，戊己财神坐坎位；庚辛正东壬癸南"*
+The table printed in Vietnamese calendars. Chinese almanacs use other tables.
 
 | Day Stem | Direction |
 |----------|-----------|
-| Giáp (0) | Đông Bắc (Northeast) |
-| Ất (1) | Tây Nam (Southwest) |
-| Bính (2), Đinh (3) | Tây (West) |
-| Mậu (4), Kỷ (5) | Bắc (North) |
-| Canh (6), Tân (7) | Đông (East) |
-| Nhâm (8), Quý (9) | Nam (South) |
+| Giáp (0), Ất (1) | Đông Nam (Southeast) |
+| Bính (2), Đinh (3) | Đông (East) |
+| Mậu (4) | Bắc (North) |
+| Kỷ (5) | Nam (South) |
+| Canh (6), Tân (7) | Tây Nam (Southwest) |
+| Nhâm (8) | Tây (West) |
+| Quý (9) | Tây Bắc (Northwest) |
 
 ### Hoàng Đạo / Hắc Đạo
 

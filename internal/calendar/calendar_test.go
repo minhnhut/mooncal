@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	lunargo "github.com/6tail/lunar-go/calendar"
 )
 
 func date(year, month, day int) time.Time {
@@ -147,6 +149,41 @@ func TestGetHoangDao(t *testing.T) {
 	}
 	if got := GetHoangDao(11, GetDayCanChi(date(2026, 12, 23))).Name; got != "Câu Trần" {
 		t.Errorf("23/12/2026: got %s, want Câu Trần", got)
+	}
+}
+
+func TestTaiThan(t *testing.T) {
+	// The table printed in Vietnamese calendars, by day stem from Giáp to Quý
+	want := []string{"Đông Nam", "Đông Nam", "Đông", "Đông", "Bắc", "Nam", "Tây Nam", "Tây Nam", "Tây", "Tây Bắc"}
+	for stem, dir := range want {
+		if got := GetDirectionInfo(DayCanChi{StemIndex: stem}).GodOfWealth; got != dir {
+			t.Errorf("%s: got %s, want %s", vnStems[stem], got, dir)
+		}
+	}
+}
+
+func TestGetNapAm(t *testing.T) {
+	// Compare the whole 60-day cycle with lunar-go's Chinese names
+	elements := map[string]string{"金": "Kim", "木": "Mộc", "水": "Thủy", "火": "Hỏa", "土": "Thổ"}
+	names := map[string]string{}
+	for d, i := date(2026, 1, 1), 0; i < 60; d, i = d.AddDate(0, 0, 1), i+1 {
+		canChi := GetDayCanChi(d)
+		got := GetNapAm(canChi)
+		chinese := lunargo.NewSolarFromYmd(d.Year(), int(d.Month()), d.Day()).GetLunar().GetDayNaYin()
+		runes := []rune(chinese)
+		if want := elements[string(runes[len(runes)-1])]; !strings.HasSuffix(got, " "+want) {
+			t.Errorf("%s: got %s, want an element of %s (%s)", canChi.CanChi, got, want, chinese)
+		}
+		if prev, ok := names[chinese]; ok && prev != got {
+			t.Errorf("%s: got %s, but the other %s day is %s", canChi.CanChi, got, chinese, prev)
+		}
+		names[chinese] = got
+	}
+	if len(names) != 30 {
+		t.Errorf("got %d names, want 30", len(names))
+	}
+	if got := GetNapAm(GetDayCanChi(date(2026, 12, 23))); got != "Lộ Bàng Thổ" {
+		t.Errorf("Tân Mùi: got %s, want Lộ Bàng Thổ", got)
 	}
 }
 
